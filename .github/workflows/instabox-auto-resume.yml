@@ -1,0 +1,71 @@
+# Instabox Auto-Resume (V2)
+#
+# External watchdog: runs on a GitHub-hosted runner (ubuntu-latest),
+# NEVER inside the Instabox machine itself (a paused machine cannot run
+# its own scheduler). Every 5 minutes it checks the machine state and,
+# only while WORK_PENDING=true, wakes it after a platform auto-pause.
+#
+# Secrets (Settings -> Secrets and variables -> Actions -> Secrets):
+#   INSTABOX_API_KEY     Instabox API key, scopes machines:read + machines:write
+#   INSTABOX_MACHINE_ID  e.g. m_agrfnecklxepnym2clrmgoxhde
+# Variables (same page -> Variables):
+#   INSTABOX_AUTO_RESUME   "true" to enable the watchdog at all
+#   INSTABOX_WORK_PENDING  "true" only while real work is pending (kill switch)
+#
+# Optional opt-ins (Variables, both default off -- leave unset):
+#   INSTABOX_ALLOW_RESUME_MANUAL  "true" to auto-resume a MANUALLY paused machine
+#   INSTABOX_ALLOW_START_STOPPED  "true" to auto-start a STOPPED machine
+#
+# Hard limits (do not try to work around them):
+# - Free-plan max-run cooldown is tiered (5-20 / 60-75 / 120-135 min).
+#   The watchdog waits out cooldownUntil and never wakes early.
+# - GitHub schedule can delay; this is a best-effort 5-minute check.
+# - A manually paused/stopped machine is left alone unless opted in.
+
+name: Instabox Auto-Resume
+
+"on":
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instabox-auto-resume
+  cancel-in-progress: false
+
+jobs:
+  resume:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check secrets are configured
+        run: |
+          if [ -z "${{ secrets.INSTABOX_API_KEY }}" ]; then
+            echo "::error::INSTABOX_API_KEY secret is not set. Add it under Settings -> Secrets and variables -> Actions -> Secrets."
+            exit 1
+          fi
+          if [ -z "${{ secrets.INSTABOX_MACHINE_ID }}" ]; then
+            echo "::error::INSTABOX_MACHINE_ID secret is not set. Add it under Settings -> Secrets and variables -> Actions -> Secrets."
+            exit 1
+          fi
+
+      - name: Run watchdog
+        env:
+          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+          INSTABOX_MACHINE_ID: ${{ secrets.INSTABOX_MACHINE_ID }}
+          INSTABOX_AUTO_RESUME: ${{ vars.INSTABOX_AUTO_RESUME }}
+          INSTABOX_WORK_PENDING: ${{ vars.INSTABOX_WORK_PENDING }}
+          INSTABOX_ALLOW_RESUME_MANUAL: ${{ vars.INSTABOX_ALLOW_RESUME_MANUAL }}
+          INSTABOX_ALLOW_START_STOPPED: ${{ vars.INSTABOX_ALLOW_START_STOPPED }}
+        run: python3 watchdog.py
