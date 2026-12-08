@@ -1,0 +1,8 @@
+# Never commit secrets, credentials, or environment files.
+.env
+.env.*
+*.pem
+*.key
+__pycache__/
+*.pyc
+.pytest_cache/
